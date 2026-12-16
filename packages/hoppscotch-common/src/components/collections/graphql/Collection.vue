@@ -249,7 +249,11 @@ import { HoppCollection } from "@hoppscotch/data"
 import { useService } from "dioc/vue"
 import { computed, ref } from "vue"
 import { Picked } from "~/helpers/types/HoppPicked"
-import { removeGraphqlCollection } from "~/newstore/collections"
+import { resolveSaveContextOnCollectionReorder } from "~/helpers/collection/collection"
+import {
+  graphqlCollectionStore,
+  removeGraphqlCollection,
+} from "~/newstore/collections"
 import { flushLocalStoresForCollectionTree } from "~/helpers/clientLocalVariables"
 import { handleTokenValidation } from "~/helpers/handleTokenValidation"
 import { GQLTabService } from "~/services/tab/graphql"
@@ -367,20 +371,17 @@ const removeCollection = async () => {
     emit("select", null)
   }
 
-  const possibleTabs = tabs.getTabsRefTo((tab) => {
-    const ctx = tab.document.saveContext
-
-    if (!ctx) return false
-
-    return (
-      ctx.originLocation === "user-collection" &&
-      ctx.folderPath.startsWith(props.collectionIndex.toString())
+  if (props.collectionIndex !== null) {
+    resolveSaveContextOnCollectionReorder(
+      {
+        lastIndex: props.collectionIndex,
+        newIndex: -1,
+        folderPath: "",
+        length: graphqlCollectionStore.value.state.length,
+      },
+      "remove",
+      tabs
     )
-  })
-
-  for (const tab of possibleTabs) {
-    tab.value.document.saveContext = undefined
-    tab.value.document.isDirty = true
   }
 
   flushLocalStoresForCollectionTree(props.collection)

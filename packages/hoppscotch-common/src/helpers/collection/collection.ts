@@ -13,6 +13,36 @@ import { CollectionDataProps } from "../backend/helpers"
 import { CollectionFolder } from "../backend/queries/PublishedDocs"
 
 /**
+ * The part of a tab service this helper needs. Both the workspace tab service
+ * (REST and unified tabs) and the GraphQL tab service fit it.
+ */
+type CollectionTabsService = {
+  getTabsRefTo: (func: (tab: any) => boolean) => { value: any }[]
+}
+
+/**
+ * Remap a folder path through the affected path map. Matches the longest key
+ * that is a path prefix, so a tab inside a folder of a moved or removed item
+ * is shifted along with it.
+ */
+function resolveAffectedFolderPath(
+  folderPath: string,
+  affectedPaths: Map<string, string>
+): string | undefined {
+  let matchedKey: string | undefined
+  for (const key of affectedPaths.keys()) {
+    if (folderPath !== key && !folderPath.startsWith(`${key}/`)) continue
+    if (matchedKey === undefined || key.length > matchedKey.length) {
+      matchedKey = key
+    }
+  }
+  if (matchedKey === undefined) return undefined
+  return `${affectedPaths.get(matchedKey)!}${folderPath.slice(
+    matchedKey.length
+  )}`
+}
+
+/**
  * Resolve save context on reorder
  */
 export function resolveSaveContextOnCollectionReorder(
@@ -22,7 +52,8 @@ export function resolveSaveContextOnCollectionReorder(
     folderPath: string
     length?: number // better way to do this? now it could be undefined
   },
-  type: "remove" | "drop" = "remove"
+  type: "remove" | "drop" = "remove",
+  tabsService: CollectionTabsService = getService(WorkspaceTabsService)
 ) {
   const { lastIndex, folderPath, length } = payload
   let { newIndex } = payload
@@ -41,7 +72,8 @@ export function resolveSaveContextOnCollectionReorder(
     // when collection deleted opened requests from that collection be affected
     if (type === "remove") {
       resetSaveContextForAffectedRequests(
-        folderPath ? `${folderPath}/${lastIndex}` : lastIndex.toString()
+        folderPath ? `${folderPath}/${lastIndex}` : lastIndex.toString(),
+        tabsService
       )
     }
   }
@@ -56,13 +88,16 @@ export function resolveSaveContextOnCollectionReorder(
     }
   }
 
-  const tabService = getService(WorkspaceTabsService)
-
-  const tabs = tabService.getTabsRefTo((tab) => {
+  const tabs = tabsService.getTabsRefTo((tab) => {
     if (tab.document.type === "test-runner") return false
+    if (tab.document.saveContext?.originLocation !== "user-collection") {
+      return false
+    }
     return (
-      tab.document.saveContext?.originLocation === "user-collection" &&
-      affectedPaths.has(tab.document.saveContext.folderPath)
+      resolveAffectedFolderPath(
+        tab.document.saveContext.folderPath,
+        affectedPaths
+      ) !== undefined
     )
   })
 
@@ -71,10 +106,13 @@ export function resolveSaveContextOnCollectionReorder(
       tab.value.document.type !== "test-runner" &&
       tab.value.document.saveContext?.originLocation === "user-collection"
     ) {
-      const newPath = affectedPaths.get(
-        tab.value.document.saveContext.folderPath
-      )!
-      tab.value.document.saveContext.folderPath = newPath
+      const newPath = resolveAffectedFolderPath(
+        tab.value.document.saveContext.folderPath,
+        affectedPaths
+      )
+      if (newPath !== undefined) {
+        tab.value.document.saveContext.folderPath = newPath
+      }
     }
   }
 }
@@ -216,8 +254,10 @@ export function updateInheritedPropertiesForAffectedRequests(
   })
 }
 
-function resetSaveContextForAffectedRequests(folderPath: string) {
-  const tabService = getService(WorkspaceTabsService)
+function resetSaveContextForAffectedRequests(
+  folderPath: string,
+  tabService: CollectionTabsService
+) {
   const tabs = tabService.getTabsRefTo((tab) => {
     if (tab.document.type === "test-runner") return false
     return (
