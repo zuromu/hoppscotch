@@ -368,6 +368,21 @@ function deleteCookie(domain: string, entryIndex: number) {
   if (entry) entry.splice(entryIndex, 1)
 }
 
+// The cookie editor takes a raw `name=value` string. Split it so a
+// pasted `PHPSESSID=abc` keeps its name instead of being stored as the
+// value of an auto-named `Cookie-N` row. A string without a usable name
+// keeps the auto-name and is stored as the value unchanged.
+function splitCookieString(raw: string): {
+  name: string | null
+  value: string
+} {
+  const separator = raw.indexOf("=")
+  if (separator <= 0) return { name: null, value: raw }
+  const name = raw.slice(0, separator).trim()
+  if (name === "") return { name: null, value: raw }
+  return { name, value: raw.slice(separator + 1) }
+}
+
 function saveCookie(value: string) {
   if (showEditModalFor.value?.type === "create") {
     const { domain } = showEditModalFor.value
@@ -386,8 +401,9 @@ function saveCookie(value: string) {
         if (n >= next) next = n + 1
       }
     }
-    const name = `Cookie-${next}`
-    entry.push(makeUICookie(domain, value, name))
+    const parsed = splitCookieString(value)
+    const name = parsed.name ?? `Cookie-${next}`
+    entry.push(makeUICookie(domain, parsed.value, name))
     showEditModalFor.value = null
     return
   }
