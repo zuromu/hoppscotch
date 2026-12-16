@@ -145,6 +145,23 @@ export const defaultGraphqlHistoryState = {
 
 export const HISTORY_LIMIT = 50
 
+// Starred entries are kept until the user removes or un-stars them, so the
+// limit only applies to the unstarred entries: when it is exceeded, the oldest
+// unstarred entry is dropped first.
+export function trimHistory<T extends { star: boolean }>(entries: T[]): T[] {
+  if (entries.length <= HISTORY_LIMIT) return entries
+
+  const trimmed = [...entries]
+  for (
+    let i = trimmed.length - 1;
+    i >= 0 && trimmed.length > HISTORY_LIMIT;
+    i--
+  ) {
+    if (!trimmed[i].star) trimmed.splice(i, 1)
+  }
+  return trimmed
+}
+
 type RESTHistoryType = typeof defaultRESTHistoryState
 type GraphqlHistoryType = typeof defaultGraphqlHistoryState
 
@@ -159,7 +176,7 @@ const RESTHistoryDispatchers = defineDispatchers({
     { entry }: { entry: RESTHistoryEntry }
   ) {
     return {
-      state: [entry, ...currentVal.state].slice(0, HISTORY_LIMIT),
+      state: trimHistory([entry, ...currentVal.state]),
     }
   },
   deleteEntry(
@@ -222,7 +239,7 @@ const GQLHistoryDispatchers = defineDispatchers({
     { entry }: { entry: GQLHistoryEntry }
   ) {
     return {
-      state: [entry, ...currentVal.state].slice(0, HISTORY_LIMIT),
+      state: trimHistory([entry, ...currentVal.state]),
     }
   },
   deleteEntry(
