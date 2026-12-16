@@ -250,6 +250,10 @@ import { useService } from "dioc/vue"
 import { computed, ref } from "vue"
 import { Picked } from "~/helpers/types/HoppPicked"
 import { removeGraphqlCollection } from "~/newstore/collections"
+import {
+  isPathInside,
+  resolveSaveContextAfterCollectionDelete,
+} from "~/helpers/collection/collection"
 import { flushLocalStoresForCollectionTree } from "~/helpers/clientLocalVariables"
 import { handleTokenValidation } from "~/helpers/handleTokenValidation"
 import { GQLTabService } from "~/services/tab/graphql"
@@ -370,17 +374,21 @@ const removeCollection = async () => {
   const possibleTabs = tabs.getTabsRefTo((tab) => {
     const ctx = tab.document.saveContext
 
-    if (!ctx) return false
+    if (!ctx || props.collectionIndex === null) return false
 
     return (
       ctx.originLocation === "user-collection" &&
-      ctx.folderPath.startsWith(props.collectionIndex.toString())
+      isPathInside(ctx.folderPath, props.collectionIndex.toString())
     )
   })
 
   for (const tab of possibleTabs) {
     tab.value.document.saveContext = undefined
     tab.value.document.isDirty = true
+  }
+
+  if (props.collectionIndex !== null) {
+    resolveSaveContextAfterCollectionDelete(props.collectionIndex)
   }
 
   flushLocalStoresForCollectionTree(props.collection)

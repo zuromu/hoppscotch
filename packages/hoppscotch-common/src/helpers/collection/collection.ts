@@ -62,7 +62,8 @@ export function resolveSaveContextOnCollectionReorder(
     if (tab.document.type === "test-runner") return false
     return (
       tab.document.saveContext?.originLocation === "user-collection" &&
-      affectedPaths.has(tab.document.saveContext.folderPath)
+      getAffectedPath(tab.document.saveContext.folderPath, affectedPaths) !==
+        null
     )
   })
 
@@ -71,11 +72,62 @@ export function resolveSaveContextOnCollectionReorder(
       tab.value.document.type !== "test-runner" &&
       tab.value.document.saveContext?.originLocation === "user-collection"
     ) {
-      const newPath = affectedPaths.get(
-        tab.value.document.saveContext.folderPath
-      )!
-      tab.value.document.saveContext.folderPath = newPath
+      const folderPath = tab.value.document.saveContext.folderPath
+      const [oldPath, newPath] = getAffectedPath(folderPath, affectedPaths)!
+      // The tab can sit in a folder below the moved item, so only the
+      // matched prefix is replaced and the rest of the path is kept.
+      tab.value.document.saveContext.folderPath =
+        newPath + folderPath.slice(oldPath.length)
     }
+  }
+}
+
+/**
+ * Finds the moved path that a tab's folder path belongs to. A tab inside a
+ * folder has a longer path (`2/0`) than the moved collection (`2`), so the
+ * match is on whole path segments.
+ */
+function getAffectedPath(
+  folderPath: string,
+  affectedPaths: Map<string, string>
+): [string, string] | null {
+  for (const [oldPath, newPath] of affectedPaths) {
+    if (isPathInside(folderPath, oldPath)) {
+      return [oldPath, newPath]
+    }
+  }
+  return null
+}
+
+/**
+ * True when `folderPath` is `rootPath` itself or sits in a folder below it.
+ * Comparing whole segments keeps `1/0` out of `10`'s subtree.
+ */
+export function isPathInside(folderPath: string, rootPath: string) {
+  return folderPath === rootPath || folderPath.startsWith(`${rootPath}/`)
+}
+
+/**
+ * Resolves the save context of GraphQL tabs after a collection is deleted.
+ * Deleting a collection moves every following collection up by one, but the
+ * delete handler only cleared the tabs of the deleted collection, so tabs in
+ * the later collections kept pointing one collection too high.
+ */
+export function resolveSaveContextAfterCollectionDelete(deletedIndex: number) {
+  const tabService = getService(GQLTabService)
+  const tabs = tabService.getTabsRefTo((tab) => {
+    const saveContext = tab.document.saveContext
+    return (
+      saveContext?.originLocation === "user-collection" &&
+      Number(saveContext.folderPath.split("/")[0]) > deletedIndex
+    )
+  })
+
+  for (const tab of tabs) {
+    const saveContext = tab.value.document.saveContext
+    if (saveContext?.originLocation !== "user-collection") continue
+    const [first, ...rest] = saveContext.folderPath.split("/")
+    saveContext.folderPath = [String(Number(first) - 1), ...rest].join("/")
   }
 }
 
