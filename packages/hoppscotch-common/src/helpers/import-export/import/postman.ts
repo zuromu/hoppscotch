@@ -227,12 +227,20 @@ const getHoppResponseBody = (
 const getHoppResponses = (
   responses: Item["responses"]
 ): HoppRESTRequestResponses => {
+  const usedNames = new Set<string>()
+
   return Object.fromEntries(
     pipe(
       responses.all(),
       A.map((response) => {
+        let name = response.name
+        for (let suffix = 2; usedNames.has(name); suffix++) {
+          name = `${response.name} (${suffix})`
+        }
+        usedNames.add(name)
+
         const res = {
-          name: response.name,
+          name,
           status: response.status,
           body: getHoppResponseBody(response.body),
           headers: getHoppReqHeaders(response.headers),
@@ -257,7 +265,7 @@ const getHoppResponses = (
             ),
           }),
         }
-        return [response.name, res]
+        return [name, res]
       })
     )
   )
